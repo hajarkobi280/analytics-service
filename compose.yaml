@@ -1,0 +1,62 @@
+name: analytics-demo
+services:
+  analytics-db:
+    extends: {file: compose.common.yaml, service: analytics-db}
+  analytics:
+    extends: {file: compose.common.yaml, service: analytics}
+    depends_on:
+      topics:
+        condition: service_completed_successfully
+
+  broker-storage:
+    image: postgres:16-alpine
+    user: "0:0"
+    entrypoint: ["chown", "1000:1000", "/storage"]
+    volumes:
+      - broker-data:/storage
+
+  kafka:
+    depends_on:
+      broker-storage:
+        condition: service_completed_successfully
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_LOG_RETENTION_HOURS: 720
+      KAFKA_LOG_DIRS: /tmp/analytics-kraft/data
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx256m
+    volumes:
+      - broker-data:/tmp/analytics-kraft
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/29092"]
+      interval: 5s
+      timeout: 4s
+      retries: 45
+
+  topics:
+    image: apache/kafka:3.9.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for t in orders payments shipments; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$t" --partitions 1 --replication-factor 1
+        done
+    environment:
+      KAFKA_HEAP_OPTS: -Xms32m -Xmx96m
+volumes:
+  analytics-data:
+  broker-data:

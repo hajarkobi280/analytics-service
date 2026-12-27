@@ -1,0 +1,35 @@
+name: Analytics
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Unit tests
+        run: ./mvnw -B -ntp verify
+      - name: Build service
+        run: |
+          echo "DB_PASSWORD=$(openssl rand -hex 24)" > .env
+          docker build -t hajarkobi/analytics-service:1.0.0 .
+      - name: Kafka history, live events, outage and replay
+        run: |
+          python3 -u scripts/check.py
+          curl --fail --silent http://localhost:8087/ | grep -q 'Activité commerciale'
+      - if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 60 analytics topics kafka
+      - if: always()
+        run: docker compose down --volumes

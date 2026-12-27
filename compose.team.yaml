@@ -1,0 +1,15 @@
+name: analytics-team
+services:
+  analytics-db:
+    extends: {file: compose.common.yaml, service: analytics-db}
+  analytics:
+    extends: {file: compose.common.yaml, service: analytics}
+    networks: [default, msoa]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:29092}
+volumes:
+  analytics-data:
+networks:
+  msoa:
+    external: true
+    name: ${LAB_NETWORK:-msoa-lab_default}
