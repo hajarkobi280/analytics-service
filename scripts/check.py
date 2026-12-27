@@ -52,10 +52,13 @@ def wait_for(check, label, seconds=180):
 def main():
     if compose("ps", "--status", "running", "-q", "analytics", capture=True).strip():
         raise SystemExit("Use a fresh demo project for this test. No running service was changed.")
-    if not compose("ps", "-a", "-q", "topics", capture=True).strip():
-        compose("up", "-d", "analytics-db", "kafka", "topics")
+    compose("up", "-d", "analytics-db", "kafka", "topics")
     wait_for(lambda: bool(compose("ps", "--status", "exited", "-q", "topics", capture=True).strip()), "topic initialization", 300)
-    compose("wait", "topics")
+    # Some Compose versions ignore completed containers in "compose wait".
+    topic_id = compose("ps", "--status", "exited", "-q", "topics", capture=True).strip()
+    code = subprocess.check_output(["docker", "inspect", "-f", "{{.State.ExitCode}}", topic_id], text=True)
+    if code.strip() != "0":
+        raise RuntimeError("Kafka topics could not be initialized")
     count = compose("exec", "-T", "analytics-db", "psql", "-U", "analytics", "-d", "analytics_db",
                     "-Atc", "select to_regclass('events') is not null", capture=True)
     if count.strip() == "t":
