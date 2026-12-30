@@ -25,7 +25,7 @@ public class EventStore {
                 DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
     }
 
-    @KafkaListener(topics = {"orders", "payments", "shipments"})
+    @KafkaListener(topics = {"orders", "payments", "shipments", "inventory-events"})
     @Transactional
     public void consume(ConsumerRecord<String, String> record) {
         BusinessEvent e;
@@ -66,7 +66,8 @@ public class EventStore {
                    count(*) FILTER (WHERE type='OrderCreated'),
                    count(*) FILTER (WHERE type='OrderPaid'),
                    count(*) FILTER (WHERE type='OrderCancelled'),
-                   sum(CASE WHEN type='PaymentSucceeded' THEN (payload->>'amount')::numeric ELSE 0 END)
+                   sum(CASE WHEN type='PaymentSucceeded' THEN (payload->>'amount')::numeric
+                            WHEN type='PaymentRefunded' THEN -(payload->>'amount')::numeric ELSE 0 END)
             FROM events GROUP BY 1
             """).update();
     }
@@ -81,6 +82,34 @@ public class EventStore {
                    (SELECT max(occurred_at) FROM events) FROM kpi_daily
             """).query((rs,n) -> new Summary(rs.getLong(1),rs.getLong(2),rs.getLong(3),rs.getBigDecimal(4),
                         rs.getTimestamp(5) == null ? null : rs.getTimestamp(5).toInstant())).single();
+    }
+
+    public record Dashboard(long customers, long orders, long successfulPayments, BigDecimal netRevenue,
+                            String currency, long outOfStock, long pendingShipments, Instant updatedAt) {}
+
+    public Dashboard dashboard() {
+        return db.sql("""
+                WITH stock AS (
+                    SELECT DISTINCT ON (payload->>'productId') payload
+                    FROM events WHERE topic='inventory-events'
+                    ORDER BY payload->>'productId', occurred_at DESC, event_id DESC
+                ), shipments AS (
+                    SELECT DISTINCT ON (payload->>'shipmentId') type,payload
+                    FROM events WHERE topic='shipments'
+                    ORDER BY payload->>'shipmentId', occurred_at DESC, event_id DESC
+                )
+                SELECT count(DISTINCT payload->>'userId') FILTER (WHERE type='OrderCreated'),
+                    count(*) FILTER (WHERE type='OrderCreated'),
+                    count(DISTINCT payload->>'paymentId') FILTER (WHERE type='PaymentSucceeded'),
+                    coalesce(sum(CASE WHEN type='PaymentSucceeded' THEN (payload->>'amount')::numeric
+                                      WHEN type='PaymentRefunded' THEN -(payload->>'amount')::numeric ELSE 0 END),0),
+                    (SELECT count(*) FROM stock WHERE (payload->>'quantity')::int=0),
+                    (SELECT count(*) FROM shipments
+                        WHERE coalesce(payload->>'status', CASE WHEN type='ShipmentCreated' THEN 'PREPARING' END)='PREPARING'),
+                    coalesce(max(occurred_at), statement_timestamp())
+                FROM events
+                """).query((rs, i) -> new Dashboard(rs.getLong(1), rs.getLong(2), rs.getLong(3),
+                        rs.getBigDecimal(4), "MAD", rs.getLong(5), rs.getLong(6), rs.getTimestamp(7).toInstant())).single();
     }
 
     public List<Day> daily() {

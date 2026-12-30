@@ -14,7 +14,7 @@ services:
       retries: 40
 
   analytics:
-    image: ${ANALYTICS_IMAGE:-hajarkobi/analytics-service:1.0.0}
+    image: ${ANALYTICS_IMAGE:-hajarkobi/project-of-microservice:analytics-v1.2.1}
     ports:
       - "127.0.0.1:${ANALYTICS_PORT:-8087}:8087"
     environment:

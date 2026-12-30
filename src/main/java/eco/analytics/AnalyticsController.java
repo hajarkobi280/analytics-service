@@ -22,6 +22,9 @@ public class AnalyticsController {
         this.registry = registry;
     }
 
+    @GetMapping("/api/dashboard")
+    EventStore.Dashboard dashboard() { return store.dashboard(); }
+
     @GetMapping("/api/analytics/summary")
     EventStore.Summary summary() { return store.summary(); }
 
@@ -54,7 +57,7 @@ public class AnalyticsController {
         long rejected = store.rejected();
         int assigned = registry.getListenerContainers().stream()
                 .mapToInt(c -> c.getAssignedPartitions() == null ? 0 : c.getAssignedPartitions().size()).sum();
-        boolean ready = assigned >= 3;
+        boolean ready = assigned >= 4;
         return ResponseEntity.status(ready ? OK : SERVICE_UNAVAILABLE)
                 .body(Map.of("status", ready ? "UP" : "WAITING_FOR_KAFKA", "partitions", assigned, "rejected", rejected));
     }

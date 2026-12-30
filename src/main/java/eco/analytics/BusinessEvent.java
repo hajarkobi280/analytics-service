@@ -11,10 +11,18 @@ import java.util.Map;
 import java.util.Set;
 
 record BusinessEvent(String id, String type, String orderId, Instant at, BigDecimal revenue) {
-    private static final Map<String, String> TOPICS = Map.of(
-            "OrderCreated", "orders", "OrderPaid", "orders", "OrderCancelled", "orders",
-            "PaymentSucceeded", "payments", "PaymentFailed", "payments",
-            "ShipmentCreated", "shipments", "ShipmentStatusChanged", "shipments");
+    private static final Map<String, String> TOPICS = Map.ofEntries(
+            Map.entry("OrderCreated", "orders"),
+            Map.entry("OrderPaid", "orders"),
+            Map.entry("OrderCancelled", "orders"),
+            Map.entry("PaymentSucceeded", "payments"),
+            Map.entry("PaymentFailed", "payments"),
+            Map.entry("PaymentRefunded", "payments"),
+            Map.entry("ShipmentCreated", "shipments"),
+            Map.entry("ShipmentStatusChanged", "shipments"),
+            Map.entry("StockSnapshot", "inventory-events"),
+            Map.entry("StockReserved", "inventory-events"),
+            Map.entry("StockReleased", "inventory-events"));
     private static final Set<String> STATUSES = Set.of("PREPARING", "SHIPPED", "IN_TRANSIT", "DELIVERED", "CANCELLED");
 
     static BusinessEvent parse(ObjectMapper json, String topic, String value) {
@@ -28,7 +36,13 @@ record BusinessEvent(String id, String type, String orderId, Instant at, BigDeci
         if (node == null || !node.isObject()) throw invalid("invalid JSON object");
         String type = field(node, "type");
         if (!topic.equals(TOPICS.get(type))) throw invalid("unknown type or wrong topic");
-        String id = field(node, "eventId"), order = field(node, "orderId");
+        String id = field(node, "eventId");
+        String order = topic.equals("inventory-events") ? "" : field(node, "orderId");
+        if (topic.equals("inventory-events") &&
+                (!node.path("productId").isIntegralNumber() || node.path("productId").asInt() <= 0
+                 || !node.path("quantity").isIntegralNumber() || node.path("quantity").asInt() < 0)) {
+            throw invalid("invalid stock event");
+        }
         if (id.length() > 64 || order.length() > 64) throw invalid("identifier too long");
         Instant time;
         try {
@@ -47,6 +61,7 @@ record BusinessEvent(String id, String type, String orderId, Instant at, BigDeci
                 if (!Set.of("CARD", "CASH").contains(field(node, "method"))) throw invalid("invalid method");
                 revenue = money(node, "amount");
             }
+            case "PaymentRefunded" -> { field(node, "paymentId"); revenue = money(node, "amount").negate(); }
             case "PaymentFailed" -> { field(node, "paymentId"); field(node, "reason"); }
             case "ShipmentCreated" -> { field(node, "shipmentId"); field(node, "trackingNumber"); }
             case "ShipmentStatusChanged" -> {

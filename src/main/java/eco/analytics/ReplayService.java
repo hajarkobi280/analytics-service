@@ -42,7 +42,7 @@ public class ReplayService {
                 "auto.offset.reset", "none", "allow.auto.create.topics", false, "default.api.timeout.ms", 30000);
         try (var reader = new KafkaConsumer<>(config, new StringDeserializer(), new StringDeserializer())) {
             List<TopicPartition> partitions = new ArrayList<>();
-            for (String topic : List.of("orders", "payments", "shipments")) {
+            for (String topic : List.of("orders", "payments", "shipments", "inventory-events")) {
                 var info = reader.partitionsFor(topic);
                 if (info.isEmpty()) throw new IllegalStateException("Missing topic " + topic);
                 info.forEach(p -> partitions.add(new TopicPartition(topic, p.partition())));

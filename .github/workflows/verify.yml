@@ -22,7 +22,7 @@ jobs:
       - name: Build service
         run: |
           echo "DB_PASSWORD=$(openssl rand -hex 24)" > .env
-          docker build -t hajarkobi/analytics-service:1.0.0 .
+          docker build -t hajarkobi/project-of-microservice:analytics-v1.2.1 .
       - name: Kafka history, live events, outage and replay
         run: |
           python3 -u scripts/check.py

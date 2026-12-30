@@ -1,6 +1,6 @@
 # Analytics Service
 
-[![Tests Java et Kafka](https://github.com/hajarkobi280/analytics-service/actions/workflows/verify.yml/badge.svg)](https://github.com/hajarkobi280/analytics-service/actions/workflows/verify.yml) · [Image Docker](https://hub.docker.com/r/hajarkobi/analytics-service/tags) · [API et événements](#api-rest)
+[![Tests Java et Kafka](https://github.com/hajarkobi280/analytics-service/actions/workflows/verify.yml/badge.svg)](https://github.com/hajarkobi280/analytics-service/actions/workflows/verify.yml) · [Image Docker](https://hub.docker.com/r/hajarkobi/project-of-microservice/tags?name=analytics-v1.2.1) · [API et événements](#api-rest)
 
 **Analytics mesure l’activité d’une plateforme de commerce en ligne.** Il suit le nombre de commandes créées, payées ou annulées, additionne les paiements réussis et conserve les événements d’expédition. Le tableau de bord permet de consulter ces indicateurs, de rechercher une commande et de rejouer l’historique.
 
@@ -13,6 +13,7 @@ flowchart LR
     O[Orders] -->|orders| K[Apache Kafka]
     P[Payments] -->|payments| K
     S[Shipping] -->|shipments| K
+    I[Inventory] -->|inventory-events| K
     K -->|Lecture en continu| A[Analytics]
     K -.->|Relecture indépendante| A
     A <-->|Transactions SQL| DB[(PostgreSQL)]
@@ -36,10 +37,10 @@ Installer Git et Docker avec Docker Compose. Depuis PowerShell, récupérer le d
 git clone https://github.com/hajarkobi280/analytics-service.git
 cd analytics-service
 if (!(Test-Path .env)) { "DB_PASSWORD=$([guid]::NewGuid().ToString('N'))" | Set-Content -Encoding ascii .env }
-docker pull hajarkobi/analytics-service:1.0.0
+docker pull hajarkobi/project-of-microservice:analytics-v1.2.1
 ```
 
-Depuis Bash, la commande équivalente pour initialiser le fichier est `test -f .env || echo "DB_PASSWORD=$(openssl rand -hex 24)" > .env`. Pour construire l’image à partir des sources, utiliser `docker build -t hajarkobi/analytics-service:1.0.0 .`.
+Depuis Bash, la commande équivalente pour initialiser le fichier est `test -f .env || echo "DB_PASSWORD=$(openssl rand -hex 24)" > .env`. Pour construire l’image à partir des sources, utiliser `docker build -t hajarkobi/project-of-microservice:analytics-v1.2.1 .`.
 
 ### Démonstration autonome avec données d’exemple
 
@@ -55,7 +56,7 @@ Le script refuse de réinitialiser une base déjà utilisée. Pour démarrer une
 
 ### Connexion au projet de l’équipe
 
-Arrêter d’abord la démo si elle utilise le port 8087. Le réseau Docker `msoa-lab_default` doit fournir Kafka sur `kafka:29092` avec les trois sujets déjà créés. Les paramètres `LAB_NETWORK`, `KAFKA_BOOTSTRAP_SERVERS`, `ANALYTICS_GROUP` et `ANALYTICS_PORT` sont configurables dans `.env`.
+Arrêter d’abord la démo si elle utilise le port 8087. Le réseau Docker `msoa-lab_default` doit fournir Kafka sur `kafka:29092` avec les quatre sujets déjà créés (`orders`, `payments`, `shipments` et `inventory-events`). Les paramètres `LAB_NETWORK`, `KAFKA_BOOTSTRAP_SERVERS`, `ANALYTICS_GROUP` et `ANALYTICS_PORT` sont configurables dans `.env`.
 
 ```powershell
 docker compose -f compose.team.yaml up -d --wait --wait-timeout 300
@@ -69,6 +70,7 @@ Les projets Compose `analytics-demo` et `analytics-team` utilisent des volumes d
 
 | Méthode et route | Fonction |
 |---|---|
+| GET `/api/dashboard` | Clients, commandes, paiements, chiffre d’affaires net, ruptures de stock et expéditions en attente. |
 | GET `/api/analytics/summary` | Compteurs globaux, chiffre d’affaires et instant du plus récent événement valide. |
 | GET `/api/analytics/events` | Événements complets par ordre chronologique décroissant. Filtres combinables `type` et `orderId`, pagination `offset` et `limit` de 1 à 500. |
 | GET `/api/analytics/daily` | Les 30 derniers jours d’activité, en UTC. |
@@ -86,7 +88,7 @@ Invoke-RestMethod "$api/replay"
 
 ### Contrat des événements
 
-Le message Kafka utilise `orderId` comme clé. Le corps JSON contient `eventId`, `type`, `orderId`, `occurredAt` au format ISO 8601 et les champs métier ci-dessous.
+Le corps JSON contient `eventId`, `type`, `occurredAt` au format ISO 8601 et les champs métier ci-dessous. Le champ `orderId` est obligatoire sauf pour les événements de stock.
 
 | Sujet | Événement | Données |
 |---|---|---|
@@ -95,10 +97,12 @@ Le message Kafka utilise `orderId` comme clé. Le corps JSON contient `eventId`,
 | orders | OrderCancelled | reason facultatif |
 | payments | PaymentSucceeded | paymentId, amount, method parmi CARD ou CASH |
 | payments | PaymentFailed | paymentId, reason |
+| payments | PaymentRefunded | paymentId, amount |
+| inventory-events | StockSnapshot, StockReserved, StockReleased | productId, quantity |
 | shipments | ShipmentCreated | shipmentId, trackingNumber |
 | shipments | ShipmentStatusChanged | shipmentId, status parmi PREPARING, SHIPPED, IN_TRANSIT, DELIVERED ou CANCELLED |
 
-Le montant est conservé dans l’unité du producteur. Seul `PaymentSucceeded` augmente le chiffre d’affaires. `OrderPaid` augmente le compteur de commandes payées. Les échecs et les expéditions restent consultables dans l’historique. Aucune conversion de devise ou déduction de remboursement n’est supposée.
+Le montant est conservé dans l’unité du producteur. Seul `PaymentSucceeded` augmente le chiffre d’affaires. `OrderPaid` augmente le compteur de commandes payées. Les échecs et les expéditions restent consultables dans l’historique. `PaymentRefunded` déduit le montant remboursé du chiffre d’affaires.
 
 ## Conservation et relecture — LAB 4
 
